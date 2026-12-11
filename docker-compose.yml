@@ -1,0 +1,65 @@
+services:
+  db:
+    image: postgres:19.0-alpine
+    container_name: blog_postgres_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:-blog_db}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18+ stores data under /var/lib/postgresql/<major>/docker.
+      # Mount the parent directory so the versioned PGDATA is persisted.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-blog_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Одноразовый CLI-job: применяет миграции до запуска API.
+  migrate:
+    image: migrate/migrate:v4.20.1
+    restart: "no"
+    volumes:
+      - ./migrations:/migrations
+    entrypoint:
+      - migrate
+      - -path=/migrations
+      - -database=postgres://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@db:5432/${DB_NAME:-blog_db}?sslmode=${DB_SSLMODE:-disable}
+    command: ["up"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Раскомментируйте сервис после реализации HTTP-сервера в cmd/api/main.go.
+  # Пока точка входа является заглушкой, приложение не обслуживает API.
+  # app:
+  #   build: .
+  #   container_name: blog_api
+  #   ports:
+  #     - "8080:8080"
+  #   environment:
+  #     DB_HOST: db
+  #     DB_PORT: 5432
+  #     DB_USER: ${DB_USER:-postgres}
+  #     DB_PASSWORD: ${DB_PASSWORD:-postgres}
+  #     DB_NAME: ${DB_NAME:-blog_db}
+  #     DB_SSLMODE: disable
+  #     JWT_SECRET: ${JWT_SECRET:?Задайте JWT_SECRET в .env}
+  #     JWT_EXPIRY_HOURS: ${JWT_EXPIRY_HOURS:-24}
+  #     EVENT_LOG_PATH: /app/logs/events.log
+  #     SERVER_HOST: 0.0.0.0
+  #     SERVER_PORT: 8080
+  #   volumes:
+  #     - ./logs:/app/logs
+  #   depends_on:
+  #     db:
+  #       condition: service_healthy
+  #     migrate:
+  #       condition: service_completed_successfully
+
+volumes:
+  postgres_data:
