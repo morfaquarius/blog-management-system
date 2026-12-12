@@ -1,11 +1,12 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help fmt test vet check run todo db-up db-down migrate-create migrate-up migrate-down migrate-version compose-up compose-down compose-config docker-build env-reset
+.PHONY: help fmt test vet check run todo db-up db-down migrate-create migrate-up migrate-down migrate-version compose-up compose-down compose-config docker-build env-reset test-integration
 
 help: ## Показать доступные команды
 	@printf "Доступные команды:\n"
 	@printf "  make fmt            Форматировать Go-файлы\n"
 	@printf "  make test           Запустить тесты и проверить компиляцию пакетов\n"
+	@printf "  test-integration    Запустить интеграционный тест на проверку соединения с запущенной БД\n"
 	@printf "  make vet            Запустить go vet\n"
 	@printf "  make check          Запустить тесты и go vet\n"
 	@printf "  make run            Применить миграции и запустить API локально (пока заглушка)\n"
@@ -27,6 +28,9 @@ fmt: ## Форматировать Go-файлы
 
 test: ## Запустить тесты и проверить компиляцию пакетов
 	@go test ./...
+
+test-integration: ## Запустить интеграционный тест на проверку соединения с запущенной БД
+	@go test -v -tags=integration -run ^TestNewPostgresDB_Integration$ ./internal/database
 
 vet: ## Запустить go vet
 	@go vet ./...
