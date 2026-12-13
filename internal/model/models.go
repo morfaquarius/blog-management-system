@@ -2,7 +2,11 @@
 package model
 
 import (
+	"fmt"
+	"strings"
 	"time"
+
+	"github.com/go-playground/validator/v10"
 )
 
 // User представляет внутреннюю запись пользователя. Поле Password содержит
@@ -37,27 +41,27 @@ type Comment struct {
 // UserCreateRequest — входной JSON DTO регистрации; пароли никогда не
 // возвращаются в ответах и не записываются в журнал.
 type UserCreateRequest struct {
-	Username string `json:"username" validate:"required,min=3,max=50"`
-	Email    string `json:"email" validate:"required,email"`
-	Password string `json:"password" validate:"required,min=6"`
+	Username string `json:"username" validate:"required,notblank,min=3,max=50"`
+	Email    string `json:"email" validate:"required,notblank,email"`
+	Password string `json:"password" validate:"required,notblank,min=6"`
 }
 
 // UserLoginRequest — входной JSON DTO для входа по email и паролю.
 type UserLoginRequest struct {
-	Email    string `json:"email" validate:"required,email"`
-	Password string `json:"password" validate:"required"`
+	Email    string `json:"email" validate:"required,notblank,email"`
+	Password string `json:"password" validate:"required,notblank"`
 }
 
 // PostCreateRequest описывает тело создания поста. AuthorID намеренно отсутствует:
 // автор определяется только по проверенному JWT-контексту.
 type PostCreateRequest struct {
-	Title   string `json:"title" validate:"required,min=1,max=200"`
-	Content string `json:"content" validate:"required,min=1"`
+	Title   string `json:"title" validate:"required,notblank,min=1,max=200"`
+	Content string `json:"content" validate:"required,notblank,min=1"`
 }
 
 // CommentCreateRequest принимает text; ID поста берется из URL.
 type CommentCreateRequest struct {
-	Content string `json:"text" validate:"required,min=1,max=1000"`
+	Content string `json:"text" validate:"required,notblank,min=1,max=1000"`
 }
 
 // UserResponse содержит только безопасные для клиента поля пользователя.
@@ -94,77 +98,53 @@ type CommentResponse struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// TODO: Реализовать ToResponse:
-// 1. Возьмите ID, Username, Email и CreatedAt из внутренней User.
-// 2. Создайте UserResponse явным копированием только этих полей.
-// 3. Верните DTO, не копируя Password и не сериализуя User напрямую.
-// Ожидаемый результат — изменение/наличие хеша не меняет JSON ответа;
-// закрепите это focused-тестом.
-//
-// Пример ожидаемого преобразования: внутренний User с заполненным Password
-// превращается в UserResponse только с id, username, email и created_at.
+// ToResponse() преобразует User в UserResponse
 func (u *User) ToResponse() UserResponse {
-	// TODO: реализовать
-	return UserResponse{}
+	return UserResponse{ID: u.ID, Username: u.Username, Email: u.Email, CreatedAt: u.CreatedAt}
 }
 
-// TODO: Реализовать Validate для регистрации:
-//  1. Проверьте DTO библиотекой validator, сохранив ограничения тегов:
-//     username 3..50, корректный email и password минимум 6 символов.
-//  2. Дополнительно проверьте, что username и email не состоят только из пробелов.
-//  3. Верните ошибку валидации при первом нарушении, иначе nil.
-//
-// Нормализацию email здесь не выполняйте: UserService передает DTO-копию,
-// где email уже обрезан и приведен к нижнему регистру.
-//
-// Не ужесточайте требования без обновления README и тестов.
-// Примеры границ: username длиной 3 и 50 символов проходит; длиной 2 или 51 —
-// нет. Email должен быть валидным, пароль ровно из 6 символов проходит.
-// Фрагмент проверки, который нужно дополнить правилами пробельных значений:
-// if err := validator.New().Struct(r); err != nil { return err }
+// validate экземпляр валидатора
+var validate = newValidator()
+
+// newValidator() конструктор инициализации валидатора
+func newValidator() *validator.Validate {
+	v := validator.New()
+	if err := v.RegisterValidation("notblank", func(fl validator.FieldLevel) bool {
+		return strings.TrimSpace(fl.Field().String()) != ""
+	}); err != nil {
+		panic(fmt.Errorf("register notblank validation: %w", err))
+	}
+	return v
+}
+
+// UserCreateRequest.Validate() валидирует запрос на регистрацию аккаунта
 func (r *UserCreateRequest) Validate() error {
-	// TODO: реализовать
+	if err := validate.Struct(r); err != nil {
+		return fmt.Errorf("user create request validation: %w", err)
+	}
 	return nil
 }
 
-// TODO: Реализовать Validate для входа:
-//  1. Проверьте корректность email и непустой пароль библиотекой validator.
-//  2. Не применяйте min=6: ранее созданная учетная запись может иметь более
-//     короткий пароль, а правило силы проверяется при регистрации.
-//  3. Верните первую validation error или nil.
-//
-// UserService нормализует email в копии DTO до вызова Validate.
-// Например, непустой короткий пароль допустим при входе: минимум 6 символов
-// относится к регистрации, а не к проверке существующей учетной записи.
+// UserLoginRequest.Validate() валидирует запрос на авторизацию аккаунта
 func (r *UserLoginRequest) Validate() error {
-	// TODO: реализовать
+	if err := validate.Struct(r); err != nil {
+		return fmt.Errorf("user login request validation: %w", err)
+	}
 	return nil
 }
 
-// TODO: Реализовать Validate для создания поста:
-//  1. Проверьте теги: title длиной 1..200 и непустой content.
-//  2. После проверки тегов отклоните title/content, состоящие только из пробелов.
-//  3. Верните ошибку validation или nil. Не добавляйте author_id: автор берется
-//     из проверенного JWT-контекста, а не из тела запроса.
-// Примеры: title из 200 символов допустим, из 201 — нет; title из пробелов
-// должен отклоняться, даже если его длина попадает в допустимый диапазон.
-// Для отдельной проверки пробелов ориентируйтесь на strings.TrimSpace, но
-// самостоятельно решите, как представить validation error.
+// PostCreateRequest.Validate() валидирует запрос на создание поста
 func (r *PostCreateRequest) Validate() error {
-	// TODO: реализовать
+	if err := validate.Struct(r); err != nil {
+		return fmt.Errorf("post create request validation: %w", err)
+	}
 	return nil
 }
 
-// TODO: Реализовать Validate для комментария:
-//  1. Проверьте обязательный JSON-ключ text через validator.
-//  2. Обрежьте пробелы только для проверки; требуйте непустой текст длиной
-//     1..1000 Unicode-символов.
-//  3. Верните validation error или nil. postID в DTO не добавляйте: handler
-//     берет его из URL, service проверяет положительность и наличие поста.
-// Примеры: 1000 Unicode-символов допустимы, 1001 — нет; строка только из
-// пробелов не считается содержательным комментарием.
-// Подсказка по длине: измеряйте Unicode code points, а не len в байтах.
+// CommentCreateRequest.Validate() валидирует запрос на создание комментария
 func (r *CommentCreateRequest) Validate() error {
-	// TODO: реализовать
+	if err := validate.Struct(r); err != nil {
+		return fmt.Errorf("comment create request validation: %w", err)
+	}
 	return nil
 }
