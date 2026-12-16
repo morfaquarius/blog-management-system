@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 )
 
 // UserRepo выполняет SQL-операции с users через database/sql.
@@ -22,12 +21,10 @@ func NewUserRepo(db *sql.DB) *UserRepo {
 // UserRepo.Create() создаёт пользователя в БД
 func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	const q = `
-	INSERT INTO users (username, email, password, created_at)
-	VALUES ($1, $2, $3, $4) 
-	RETURNING id;
+	INSERT INTO users (username, email, password)
+	VALUES ($1, $2, $3) 
+	RETURNING id, created_at;
 	`
-
-	user.CreatedAt = time.Now().UTC()
 
 	if err := r.db.QueryRowContext(
 		ctx,
@@ -35,8 +32,7 @@ func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 		user.Username,
 		user.Email,
 		user.Password,
-		user.CreatedAt,
-	).Scan(&user.ID); err != nil {
+	).Scan(&user.ID, &user.CreatedAt); err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}
 
