@@ -1,39 +1,37 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help fmt test vet check run todo db-up db-down migrate-create migrate-up migrate-down migrate-version compose-up compose-down compose-config docker-build env-reset test-integration
+.PHONY: help fmt test vet check run todo db-up db-down migrate-create migrate-up migrate-down migrate-version compose-up compose-down compose-config docker-build env-reset test-integration test-db-create test-db-migrate
 
 help: ## Показать доступные команды
 	@printf "Доступные команды:\n"
-	@printf "  make fmt            Форматировать Go-файлы\n"
-	@printf "  make test           Запустить тесты и проверить компиляцию пакетов\n"
-	@printf "  test-integration    Запустить интеграционный тест на проверку соединения с запущенной БД\n"
-	@printf "  make vet            Запустить go vet\n"
-	@printf "  make check          Запустить тесты и go vet\n"
-	@printf "  make run            Применить миграции и запустить API локально (пока заглушка)\n"
-	@printf "  make todo           Показать TODO-комментарии в Go-коде\n"
-	@printf "  make db-up          Запустить PostgreSQL\n"
-	@printf "  make db-down        Остановить PostgreSQL, сохранив данные\n"
-	@printf "  make migrate-create name=NAME Создать пару SQL-файлов миграции\n"
-	@printf "  make migrate-up     Применить новые миграции\n"
-	@printf "  make migrate-down   Откатить одну последнюю миграцию (с подтверждением)\n"
-	@printf "  make migrate-version Показать версию схемы БД\n"
-	@printf "  make compose-up     Запустить Compose-стек\n"
-	@printf "  make compose-down   Остановить Compose-сервисы, сохранив volume БД\n"
-	@printf "  make compose-config Проверить конфигурацию Docker Compose\n"
-	@printf "  make docker-build   Собрать Docker-образ API\n"
-	@printf "  make env-reset      Удалить volumes проекта (с подтверждением)\n"
-
-fmt: ## Форматировать Go-файлы
-	@go fmt ./...
+	@printf "  make test                     Запустить тесты и проверить компиляцию пакетов\n"
+	@printf "  make test-integration         Запустить интеграционные тесты\n"
+	@printf "  make check                    Запустить тесты и go vet\n"
+	@printf "  make run                      Применить миграции и запустить API локально (пока заглушка)\n"
+	@printf "  make test-db-create           Создать тестовую БД, если она отсутствует\n"
+	@printf "  make test-db-migrate          Применить миграции к тестовой БД\n"
+	@printf "  make db-up                    Запустить PostgreSQL\n"
+	@printf "  make db-down                  Остановить PostgreSQL, сохранив данные\n"
+	@printf "  make migrate-create           name=NAME Создать пару SQL-файлов миграции\n"
+	@printf "  make migrate-up               Применить новые миграции\n"
+	@printf "  make migrate-down             Откатить одну последнюю миграцию (с подтверждением)\n"
+	@printf "  make migrate-version          Показать версию схемы БД\n"
+	@printf "  make compose-up               Запустить Compose-стек\n"
+	@printf "  make compose-down             Остановить Compose-сервисы, сохранив volume БД\n"
+	@printf "  make compose-config           Проверить конфигурацию Docker Compose\n"
+	@printf "  make docker-build             Собрать Docker-образ API\n"
+	@printf "  make env-reset                Удалить volumes проекта (с подтверждением)\n"
 
 test: ## Запустить тесты и проверить компиляцию пакетов
 	@go test ./...
 
-test-integration: ## Запустить интеграционный тест на проверку соединения с запущенной БД
-	@go test -v -tags=integration -run ^TestNewPostgresDB_Integration$ ./internal/database
-
-vet: ## Запустить go vet
-	@go vet ./...
+test-integration: test-db-migrate ## Запустить интеграционные тесты
+	@set -e; \
+	set -a; \
+	. ./.env; \
+	set +a; \
+	DB_NAME=blog_test_db go test -v -run '^TestNewPostgresDB_Integration$$' ./internal/database -args -integration; \
+	DB_NAME=blog_test_db go test -v -run '^TestUserRepo_CreateAndGet$$' ./internal/repository -args -integration
 
 check: ## Запустить тесты и go vet
 	@go test ./...
@@ -42,12 +40,26 @@ check: ## Запустить тесты и go vet
 run: migrate-up ## Применить миграции и запустить API локально (пока учебная заглушка)
 	@go run ./cmd/api
 
-todo: ## Показать TODO-комментарии в Go-коде
-	@grep -RIn --include='*.go' 'TODO' cmd internal; result=$$?; \
-	if [ $$result -gt 1 ]; then exit $$result; fi
+test-db-create: ## Создать тестовую БД, если она отсутствует
+	@set -e; \
+	set -a; \
+	. ./.env; \
+	set +a; \
+	if docker compose exec -T db psql -U "$$DB_USER" -d "$$DB_NAME" -tAc "SELECT 1 FROM pg_database WHERE datname = 'blog_test_db'" | grep -q 1; then \
+		echo "Тестовая БД blog_test_db уже существует"; \
+	else \
+		docker compose exec -T db createdb -U "$$DB_USER" -O "$$DB_USER" blog_test_db; \
+		echo "Тестовая БД blog_test_db создана"; \
+	fi
+
+test-db-migrate: test-db-create ## Применить миграции к тестовой БД
+	@set -a; \
+	. ./.env; \
+	set +a; \
+	DB_NAME=blog_test_db docker compose run --rm migrate up
 
 db-up: ## Запустить PostgreSQL
-	@docker compose up -d db
+	@docker compose up -d --wait db
 
 db-down: ## Остановить PostgreSQL, сохранив volume с данными
 	@docker compose stop db
