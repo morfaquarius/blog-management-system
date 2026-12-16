@@ -4,109 +4,153 @@ import (
 	"blog-management-system/internal/model"
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
+	"time"
 )
 
-// Методы репозитория отвечают за SQL и преобразование строк в модели, но не
-// формируют HTTP-ответы. Оборачивайте ошибки через fmt.Errorf с %w, чтобы
-// вызывающий сервис мог определить причину через errors.Is/errors.As.
 // UserRepo выполняет SQL-операции с users через database/sql.
 type UserRepo struct {
 	db *sql.DB
 }
 
-// NewUserRepo создает PostgreSQL-репозиторий. Передавайте общий пул приложения,
-// а не открывайте отдельное подключение на запрос или на репозиторий.
+// NewUserRepo создает PostgreSQL-репозиторий
 func NewUserRepo(db *sql.DB) *UserRepo {
 	return &UserRepo{db: db}
 }
 
-// TODO: Реализовать Create; на входе user содержит валидированные поля и
-// bcrypt-хеш пароля:
-//  1. Задайте UTC-время для CreatedAt.
-//  2. Выполните параметризованный INSERT с явными столбцами и RETURNING id;
-//     пароль в SQL передается только как хеш.
-//  3. Просканируйте ID в user.ID. Ошибку оберните через %w, не добавляя в текст
-//     пароль/хеш; UNIQUE-конфликт должен остаться распознаваемым сервисом.
-//  4. Верните nil только после успешной вставки; результат — измененная модель
-//     с ID и временем создания.
-//
-// Передайте username, email, bcrypt-хеш и время отдельными параметрами; после
-// вставки заполните ID модели. PostgreSQL использует нумерованные параметры.
-// SQL-подсказка: INSERT должен перечислить нужные столбцы и вернуть созданный
-// id; составьте сам запрос и обработайте результат самостоятельно.
-// Фрагмент получения ID: QueryRowContext(...).Scan(&user.ID). Здесь опущены
-// сам запрос, параметры, проверка ошибки и заполнение CreatedAt.
+// UserRepo.Create() создаёт пользователя в БД
 func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
-	// TODO: реализовать
+	const q = `
+	INSERT INTO users (username, email, password, created_at)
+	VALUES ($1, $2, $3, $4) 
+	RETURNING id;
+	`
+
+	user.CreatedAt = time.Now().UTC()
+
+	if err := r.db.QueryRowContext(
+		ctx,
+		q,
+		user.Username,
+		user.Email,
+		user.Password,
+		user.CreatedAt,
+	).Scan(&user.ID); err != nil {
+		return fmt.Errorf("create user: %w", err)
+	}
+
 	return nil
 }
 
-// TODO: Реализовать GetByID:
-//  1. Создайте model.User и SELECT с явными столбцами, включая password для
-//     внутренних операций авторизации; порядок Scan должен совпасть с SELECT.
-//  2. Выполните QueryRowContext с id как параметром и просканируйте все поля.
-//  3. Для sql.ErrNoRows верните nil, nil; прочие ошибки оберните через %w.
-//  4. При успехе верните user. Не сериализуйте эту внутреннюю модель напрямую:
-//     handler должен преобразовать ее в UserResponse.
-//
-// При отсутствии строки верните nil,nil; прочие ошибки оберните, сохранив
-// возможность определить их через errors.Is.
-// Для Login парольный хеш требуется сервису, но не выводите его в логах.
+// UserRepo.GetByID() находит пользователя по id
 func (r *UserRepo) GetByID(ctx context.Context, id int) (*model.User, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, username, email, password, created_at 
+	FROM users
+	WHERE id = $1;
+	`
+
+	user := &model.User{}
+
+	err := r.db.QueryRowContext(ctx, q, id).Scan(
+		&user.ID,
+		&user.Username,
+		&user.Email,
+		&user.Password,
+		&user.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("get user by id: %w", err)
+	}
+
+	return user, nil
 }
 
-// TODO: Реализовать GetByEmail:
-//  1. Переиспользуйте список столбцов и Scan-порядок из GetByID.
-//  2. Сравните email по тем же правилам регистра и краевых пробелов, что
-//     использует уникальный индекс udx_users_email_lower.
-//  3. Верните nil, nil только для sql.ErrNoRows; остальные ошибки оберните,
-//     не подменяя сбой БД результатом «пользователь не найден».
-//  4. При успехе верните заполненную модель, включая парольный хеш для service.
-//
-// Сравнивайте email без учета регистра и краевых пробелов, в соответствии с
-// уникальным индексом; email передавайте параметром, а не вставляйте в SQL.
-// Пример: сохраненный "user@example.com" должен находиться и по запросу
-// " User@Example.com ", даже если service уже передает нормализованное значение.
+// UserRepo.GetByEmail() находит пользователя по email
 func (r *UserRepo) GetByEmail(ctx context.Context, email string) (*model.User, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, username, email, password, created_at 
+	FROM users
+	WHERE lower(btrim(email)) = lower(btrim($1));
+	`
+	user := &model.User{}
+
+	err := r.db.QueryRowContext(ctx, q, email).Scan(
+		&user.ID,
+		&user.Username,
+		&user.Email,
+		&user.Password,
+		&user.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("get user by email: %w", err)
+	}
+
+	return user, nil
 }
 
-// TODO: Реализовать GetByUsername:
-//  1. Используйте набор полей из GetByID и отфильтруйте по username.
-//  2. Передайте username отдельным аргументом, не конкатенируйте SQL.
-//  3. Соблюдайте nil,nil-контракт только для sql.ErrNoRows, оборачивайте
-//     остальные ошибки через %w и возвращайте модель при успехе.
-//
-// Используйте тот же набор выбранных полей и Scan-порядок, что в GetByEmail;
-// фильтрацию по username выполняйте параметризованным условием.
-// Убедитесь тестом, что возвращенная модель имеет тот же Scan-порядок, что
-// остальные методы чтения пользователя.
+// UserRepo.GetByUsername() находит пользователя по username
 func (r *UserRepo) GetByUsername(ctx context.Context, username string) (*model.User, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, username, email, password, created_at 
+	FROM users
+	WHERE username = $1;
+	`
+	user := &model.User{}
+
+	err := r.db.QueryRowContext(ctx, q, username).Scan(
+		&user.ID,
+		&user.Username,
+		&user.Email,
+		&user.Password,
+		&user.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("get user by username: %w", err)
+	}
+
+	return user, nil
 }
 
-// TODO: Реализовать ExistsByEmail:
-//  1. Проверьте существование email тем же правилом сравнения, что в GetByEmail.
-//  2. Передайте email отдельным параметром и просканируйте результат в bool.
-//  3. Верните bool и nil либо false и обернутую ошибку. Проверка нужна для
-//     удобного сообщения; уникальный индекс все равно защищает от гонки.
-//
-// Условие проверки должно совпадать с правилами уникального email-индекса.
+// UserRepo.ExistsByEmail() проверяет существование пользователя по email
 func (r *UserRepo) ExistsByEmail(ctx context.Context, email string) (bool, error) {
-	// TODO: реализовать
-	return false, nil
+	const q = `
+		SELECT EXISTS (
+		SELECT 1
+		FROM users
+		WHERE lower(btrim(email)) = lower(btrim($1))
+);
+	`
+	var exists bool
+
+	if err := r.db.QueryRowContext(ctx, q, email).Scan(&exists); err != nil {
+		return false, fmt.Errorf("exists user by email: %w", err)
+	}
+
+	return exists, nil
 }
 
-// TODO: Реализовать ExistsByUsername:
-// 1. Проверьте наличие username без загрузки полной модели.
-// 2. Передайте username параметром и просканируйте bool.
-// 3. Верните результат проверки; при ошибке верните false и обернутую причину.
-// Передайте username отдельно, просканируйте bool и оберните ошибку Scan.
+// UserRepo.ExistsByUsername() проверяет существование пользователя по username
 func (r *UserRepo) ExistsByUsername(ctx context.Context, username string) (bool, error) {
-	// TODO: реализовать
-	return false, nil
+	const q = `
+		SELECT EXISTS (
+    SELECT 1
+    FROM users
+    WHERE username = $1
+);
+	`
+	var exists bool
+
+	if err := r.db.QueryRowContext(ctx, q, username).Scan(&exists); err != nil {
+		return false, fmt.Errorf("exists user by username: %w", err)
+	}
+
+	return exists, nil
 }
