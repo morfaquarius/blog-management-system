@@ -61,6 +61,34 @@ func TestUserCreateRequestValidate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "username with leading space",
+			mutate: func(r *UserCreateRequest) {
+				r.Username = " user"
+			},
+			wantErr: true,
+		},
+		{
+			name: "username with trailing space",
+			mutate: func(r *UserCreateRequest) {
+				r.Username = "user "
+			},
+			wantErr: true,
+		},
+		{
+			name: "username with leading and trailing spaces",
+			mutate: func(r *UserCreateRequest) {
+				r.Username = " user "
+			},
+			wantErr: true,
+		},
+		{
+			name: "username with internal space",
+			mutate: func(r *UserCreateRequest) {
+				r.Username = "user name"
+			},
+			wantErr: false,
+		},
+		{
 			name: "empty username",
 			mutate: func(r *UserCreateRequest) {
 				r.Username = ""
