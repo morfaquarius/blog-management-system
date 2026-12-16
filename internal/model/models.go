@@ -41,7 +41,7 @@ type Comment struct {
 // UserCreateRequest — входной JSON DTO регистрации; пароли никогда не
 // возвращаются в ответах и не записываются в журнал.
 type UserCreateRequest struct {
-	Username string `json:"username" validate:"required,notblank,min=3,max=50"`
+	Username string `json:"username" validate:"required,notblank,notrimmed,min=3,max=50"`
 	Email    string `json:"email" validate:"required,notblank,email"`
 	Password string `json:"password" validate:"required,notblank,min=6"`
 }
@@ -113,6 +113,12 @@ func newValidator() *validator.Validate {
 		return strings.TrimSpace(fl.Field().String()) != ""
 	}); err != nil {
 		panic(fmt.Errorf("register notblank validation: %w", err))
+	}
+	if err := v.RegisterValidation("notrimmed", func(fl validator.FieldLevel) bool {
+		value := fl.Field().String()
+		return value == strings.TrimSpace(value)
+	}); err != nil {
+		panic(fmt.Errorf("register notrimmed validation: %w", err))
 	}
 	return v
 }
