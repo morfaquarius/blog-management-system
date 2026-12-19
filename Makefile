@@ -31,7 +31,7 @@ test-integration: test-db-migrate ## Запустить интеграционн
 	. ./.env; \
 	set +a; \
 	DB_NAME=blog_test_db go test -v -run '^TestNewPostgresDB_Integration$$' ./internal/database -args -integration; \
-	DB_NAME=blog_test_db go test -v -run '^(TestUserRepo_CreateAndGet|TestUserRepo_Exists|TestPostRepo_CreateAndGet|TestPostRepo_GetAll|TestPostRepo_GetTotalCount|TestPostRepo_Exists|TestPostRepo_GetByAuthorID|TestPostRepo_GetTotalCountByAuthorID)$$' ./internal/repository -args -integration
+	DB_NAME=blog_test_db go test -v -run '^(TestUserRepo_CreateAndGet|TestUserRepo_Exists|TestPostRepo_CreateAndGet|TestPostRepo_GetAll|TestPostRepo_GetTotalCount|TestPostRepo_Exists|TestPostRepo_GetByAuthorID|TestPostRepo_GetTotalCountByAuthorID|TestCommentRepo_CreateAndGet|TestCommentRepo_GetByPostID|TestCommentRepo_GetCountByPostID)$$' ./internal/repository -args -integration
 
 check: ## Запустить тесты и go vet
 	@go test ./...

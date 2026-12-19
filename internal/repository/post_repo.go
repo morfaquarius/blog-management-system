@@ -62,7 +62,8 @@ func (r *PostRepo) GetByID(ctx context.Context, id int) (*model.Post, error) {
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return nil, fmt.Errorf("get post by id: %w", err)
 	}
 
