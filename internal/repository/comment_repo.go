@@ -4,76 +4,121 @@ import (
 	"blog-management-system/internal/model"
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 )
 
-// После rows.Next() обязательно проверьте rows.Err(): ошибка может возникнуть
-// во время чтения результата, уже после успешного выполнения SQL-запроса.
 // CommentRepo выполняет SQL-операции с comments и проверяет ошибки чтения строк.
 type CommentRepo struct {
 	db *sql.DB
 }
+
+// Проверка на этапе компиляции, что *CommentRepo реализует CommentRepository.
+var _ CommentRepository = (*CommentRepo)(nil)
 
 // NewCommentRepo создает репозиторий комментариев на общем пуле PostgreSQL.
 func NewCommentRepo(db *sql.DB) *CommentRepo {
 	return &CommentRepo{db: db}
 }
 
-// TODO: Реализовать Create; на входе comment уже содержит автора из JWT и пост
-// из URL:
-//  1. Задайте UTC-время для CreatedAt.
-//  2. Выполните параметризованный INSERT с явными столбцами и RETURNING id;
-//     значение Content сохраните в SQL-столбец content.
-//  3. Просканируйте ID в comment.ID. При ошибке БД верните обернутую ошибку,
-//     включая FK-конфликт; не превращайте ошибку в успешный результат.
-//  4. При успехе верните nil, оставив в модели созданные ID и время создания.
-//
-// Передайте содержимое, ID поста, автора и время отдельными параметрами;
-// Scan результата должен заполнить ID комментария.
-// Подсказка: создайте строку комментария и получите сгенерированный id одним
-// round-trip; не выполняйте отдельный SELECT последнего ID.
+// CommentRepo.Create() создаёт комментарий в БД
 func (r *CommentRepo) Create(ctx context.Context, comment *model.Comment) error {
-	// TODO: реализовать
+	const q = `
+	INSERT INTO comments (content, post_id, author_id)
+	VALUES ($1, $2, $3) 
+	RETURNING id, created_at;
+	`
+
+	if err := r.db.QueryRowContext(
+		ctx,
+		q,
+		comment.Content,
+		comment.PostID,
+		comment.AuthorID,
+	).Scan(&comment.ID, &comment.CreatedAt); err != nil {
+		return fmt.Errorf("create comment: %w", err)
+	}
+
 	return nil
 }
 
-// TODO: Реализовать GetByID:
-// 1. Создайте model.Comment и SELECT с явным списком столбцов.
-// 2. Выполните QueryRowContext с id-параметром и Scan в том же порядке.
-// 3. Для sql.ErrNoRows верните nil, nil; остальные ошибки оберните через %w.
-// 4. При успехе верните заполненный комментарий.
-// Выберите поля модели явно и передайте ID как параметр запроса.
-// Проверочный сценарий: sql.ErrNoRows означает отсутствие комментария; другая
-// ошибка чтения не должна превращаться в пустой результат.
+// CommentRepo.GetByID() находит комментарий по id
 func (r *CommentRepo) GetByID(ctx context.Context, id int) (*model.Comment, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, content, post_id, author_id, created_at 
+	FROM comments
+	WHERE id = $1;
+	`
+
+	comment := &model.Comment{}
+
+	err := r.db.QueryRowContext(ctx, q, id).Scan(
+		&comment.ID,
+		&comment.Content,
+		&comment.PostID,
+		&comment.AuthorID,
+		&comment.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get comment by id: %w", err)
+	}
+
+	return comment, nil
 }
 
-// TODO: Реализовать GetByPostID:
-//  1. Выберите комментарии указанного поста с параметрами пагинации и
-//     стабильной сортировкой created_at ASC, id ASC.
-//  2. Выполните QueryContext, создайте пустой слайс и defer rows.Close().
-//  3. В цикле просканируйте каждую строку в model.Comment и добавьте в слайс.
-//  4. После цикла проверьте rows.Err(); при любой ошибке верните nil и ошибку.
-//  5. Верните слайс и nil; при отсутствии строк результатом будет пустой слайс.
-//
-// Сохраняйте стабильный порядок created_at ASC, id ASC; передайте фильтр поста,
-// limit и offset отдельными параметрами.
-// Пример: две записи с одинаковым created_at должны иметь однозначный порядок
-// по id на соседних запросах страниц.
+// PostRepo.GetByAuthorID() возвращает список комментариев поста
 func (r *CommentRepo) GetByPostID(ctx context.Context, postID int, limit, offset int) ([]*model.Comment, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, content, post_id, author_id, created_at
+	FROM comments
+	WHERE post_id = $1
+	ORDER BY created_at ASC, id ASC
+	LIMIT $2 OFFSET $3;
+	`
+
+	rows, err := r.db.QueryContext(ctx, q, postID, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("get comments by post_id: %w", err)
+	}
+
+	comments := make([]*model.Comment, 0, limit)
+
+	defer rows.Close()
+
+	for rows.Next() {
+		comment := &model.Comment{}
+		if err := rows.Scan(
+			&comment.ID,
+			&comment.Content,
+			&comment.PostID,
+			&comment.AuthorID,
+			&comment.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan comment: %w", err)
+		}
+		comments = append(comments, comment)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("get comments by post_id: %w", err)
+	}
+
+	return comments, nil
 }
 
-// TODO: Реализовать GetCountByPostID:
-//  1. Подсчитайте все комментарии для заданного postID без пагинации.
-//  2. Передайте postID параметром и просканируйте в int.
-//  3. Верните общее количество без limit/offset; при ошибке верните 0 и
-//     обернутую ошибку с контекстом операции.
-//
-// Запрос должен считать все комментарии поста, не только текущую страницу.
+// CommentRepo.GetCountByPostID() возвращает количество комментариев поста
 func (r *CommentRepo) GetCountByPostID(ctx context.Context, postID int) (int, error) {
-	// TODO: реализовать
-	return 0, nil
+	const q = `
+	SELECT COUNT(*) FROM comments WHERE post_id = $1;
+	`
+
+	var totalCount int
+	err := r.db.QueryRowContext(ctx, q, postID).Scan(&totalCount)
+	if err != nil {
+		return 0, fmt.Errorf("get total count comments by post_id: %w", err)
+	}
+
+	return totalCount, nil
 }

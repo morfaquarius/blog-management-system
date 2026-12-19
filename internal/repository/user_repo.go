@@ -61,7 +61,8 @@ func (r *UserRepo) GetByID(ctx context.Context, id int) (*model.User, error) {
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return nil, fmt.Errorf("get user by id: %w", err)
 	}
 

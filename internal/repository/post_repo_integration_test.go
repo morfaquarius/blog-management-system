@@ -121,33 +121,28 @@ func TestPostRepo_GetAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PostRepo.GetAll() error = %v, want nil", err)
 	}
-	if len(gotPosts) != 3 {
-		t.Fatalf("len(posts) = %d, want len(posts) == 3", len(gotPosts))
+
+	if len(gotPosts) != len(wantPosts) {
+		t.Fatalf("len(gotPosts) = %d, want %d", len(gotPosts), len(wantPosts))
 	}
 
 	for i, gotPost := range gotPosts {
-		wantPost := wantPosts[i]
-
-		if gotPost.ID != wantPost.ID {
-			t.Fatalf("gotPost.ID = %d, want %d", gotPost.ID, wantPost.ID)
-		}
+		assertPostEqual(t, gotPost, wantPosts[i])
 	}
 
 	gotPosts, err = postRepo.GetAll(ctx, 2, 1)
 	if err != nil {
 		t.Fatalf("PostRepo.GetAll() error = %v, want nil", err)
 	}
-	if len(gotPosts) != 2 {
-		t.Fatalf("len(posts) = %d, want len(posts) == 2", len(gotPosts))
-	}
 
 	wantPage := wantPosts[1:]
-	for i, gotPost := range gotPosts {
-		wantPost := wantPage[i]
 
-		if gotPost.ID != wantPost.ID {
-			t.Fatalf("gotPost.ID = %d, want %d", gotPost.ID, wantPost.ID)
-		}
+	if len(gotPosts) != len(wantPage) {
+		t.Fatalf("len(gotPosts) = %d, want %d", len(gotPosts), len(wantPage))
+	}
+
+	for i, gotPost := range gotPosts {
+		assertPostEqual(t, gotPost, wantPage[i])
 	}
 }
 
@@ -236,22 +231,12 @@ func TestPostRepo_GetByAuthorID(t *testing.T) {
 		t.Fatalf("PostRepo.GetByAuthorID() error = %v, want nil", err)
 	}
 
-	if len(gotPosts) != 3 {
-		t.Fatalf("len(posts) = %d, want len(posts) == 3", len(gotPosts))
-	}
-
-	for _, gotPost := range gotPosts {
-		if gotPost.AuthorID != authorA.ID {
-			t.Errorf("post.AuthorID = %d, want %d", gotPost.AuthorID, authorA.ID)
-		}
+	if len(gotPosts) != len(wantPosts) {
+		t.Fatalf("len(gotPosts) = %d, want %d", len(gotPosts), len(wantPosts))
 	}
 
 	for i, gotPost := range gotPosts {
-		wantPost := wantPosts[i]
-
-		if gotPost.ID != wantPost.ID {
-			t.Fatalf("gotPost.ID = %d, want %d", gotPost.ID, wantPost.ID)
-		}
+		assertPostEqual(t, gotPost, wantPosts[i])
 	}
 
 	gotPosts, err = postRepo.GetByAuthorID(ctx, authorA.ID, 2, 1)
@@ -259,23 +244,13 @@ func TestPostRepo_GetByAuthorID(t *testing.T) {
 		t.Fatalf("PostRepo.GetByAuthorID() error = %v, want nil", err)
 	}
 
-	if len(gotPosts) != 2 {
-		t.Fatalf("len(posts) = %d, want len(posts) == 2", len(gotPosts))
-	}
-
-	for _, gotPost := range gotPosts {
-		if gotPost.AuthorID != authorA.ID {
-			t.Errorf("post.AuthorID = %d, want %d", gotPost.AuthorID, authorA.ID)
-		}
-	}
-
 	wantPage := wantPosts[1:]
-	for i, gotPost := range gotPosts {
-		wantPost := wantPage[i]
+	if len(gotPosts) != len(wantPage) {
+		t.Fatalf("len(gotPosts) = %d, want %d", len(gotPosts), len(wantPage))
+	}
 
-		if gotPost.ID != wantPost.ID {
-			t.Fatalf("gotPost.ID = %d, want %d", gotPost.ID, wantPost.ID)
-		}
+	for i, gotPost := range gotPosts {
+		assertPostEqual(t, gotPost, wantPage[i])
 	}
 }
 
