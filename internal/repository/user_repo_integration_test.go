@@ -96,12 +96,8 @@ func assertUserEqual(t *testing.T, got, want *model.User) {
 	}
 }
 
-func createTestUser(t *testing.T) (*repository.UserRepo, *model.User) {
-	db := newTestDB(t)
-
+func createTestUser(t *testing.T, db *sql.DB, ctx context.Context) (*repository.UserRepo, *model.User) {
 	userRepo := repository.NewUserRepo(db)
-
-	ctx := context.Background()
 
 	wantUser := model.User{
 		Username: "user_" + rand.Text()[:5],
@@ -115,6 +111,10 @@ func createTestUser(t *testing.T) (*repository.UserRepo, *model.User) {
 
 	if wantUser.ID < 1 {
 		t.Fatalf("user.ID = %d, want user.ID > 0", wantUser.ID)
+	}
+
+	if wantUser.CreatedAt.IsZero() {
+		t.Fatal("wantUser.CreatedAt is zero")
 	}
 
 	t.Cleanup(func() {
@@ -131,8 +131,9 @@ func TestUserRepo_CreateAndGet(t *testing.T) {
 		t.Skip("integration test requires -integration flag")
 	}
 
-	userRepo, wantUser := createTestUser(t)
+	db := newTestDB(t)
 	ctx := context.Background()
+	userRepo, wantUser := createTestUser(t, db, ctx)
 
 	gotUser, err := userRepo.GetByID(ctx, wantUser.ID)
 	if err != nil {
@@ -140,17 +141,44 @@ func TestUserRepo_CreateAndGet(t *testing.T) {
 	}
 	assertUserEqual(t, gotUser, wantUser)
 
+	gotUser, err = userRepo.GetByID(ctx, -1)
+	if err != nil {
+		t.Fatalf("UserRepo.GetByID() error = %v, want nil", err)
+	}
+
+	if gotUser != nil {
+		t.Errorf("UserRepo.GetByID() = %v, want nil", gotUser)
+	}
+
 	gotUser, err = userRepo.GetByEmail(ctx, wantUser.Email)
 	if err != nil {
 		t.Fatalf("UserRepo.GetByEmail() error = %v, want nil", err)
 	}
 	assertUserEqual(t, gotUser, wantUser)
 
+	gotUser, err = userRepo.GetByEmail(ctx, "user_"+rand.Text()[:10]+"@example.com")
+	if err != nil {
+		t.Fatalf("UserRepo.GetByEmail() error = %v, want nil", err)
+	}
+
+	if gotUser != nil {
+		t.Errorf("UserRepo.GetByEmail() = %v, want nil", gotUser)
+	}
+
 	gotUser, err = userRepo.GetByUsername(ctx, wantUser.Username)
 	if err != nil {
 		t.Fatalf("UserRepo.GetByUsername() error = %v, want nil", err)
 	}
 	assertUserEqual(t, gotUser, wantUser)
+
+	gotUser, err = userRepo.GetByUsername(ctx, "user_"+rand.Text()[:10])
+	if err != nil {
+		t.Fatalf("UserRepo.GetByUsername() error = %v, want nil", err)
+	}
+
+	if gotUser != nil {
+		t.Errorf("UserRepo.GetByUsername() = %v, want nil", gotUser)
+	}
 }
 
 func TestUserRepo_Exists(t *testing.T) {
@@ -158,8 +186,9 @@ func TestUserRepo_Exists(t *testing.T) {
 		t.Skip("integration test requires -integration flag")
 	}
 
-	userRepo, wantUser := createTestUser(t)
+	db := newTestDB(t)
 	ctx := context.Background()
+	userRepo, wantUser := createTestUser(t, db, ctx)
 
 	existsEmail, err := userRepo.ExistsByEmail(ctx, wantUser.Email)
 	if err != nil {

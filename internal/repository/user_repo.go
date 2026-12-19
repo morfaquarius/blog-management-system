@@ -13,6 +13,9 @@ type UserRepo struct {
 	db *sql.DB
 }
 
+// Проверка на этапе компиляции, что *UserRepo реализует UserRepository.
+var _ UserRepository = (*UserRepo)(nil)
+
 // NewUserRepo создает PostgreSQL-репозиторий
 func NewUserRepo(db *sql.DB) *UserRepo {
 	return &UserRepo{db: db}

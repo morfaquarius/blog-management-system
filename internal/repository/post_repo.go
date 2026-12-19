@@ -1,123 +1,195 @@
 package repository
 
 import (
-	"blog-management-system/internal/model"
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
+
+	"blog-management-system/internal/model"
 )
 
-// Для списков используйте стабильную сортировку (created_at и при необходимости
-// id), иначе записи с одинаковым временем могут перемещаться между страницами.
 // PostRepo выполняет параметризованные SQL-операции с таблицей posts.
 type PostRepo struct {
 	db *sql.DB
 }
+
+// Проверка на этапе компиляции, что *PostRepo реализует PostRepository.
+var _ PostRepository = (*PostRepo)(nil)
 
 // NewPostRepo создает репозиторий поверх общего пула PostgreSQL приложения.
 func NewPostRepo(db *sql.DB) *PostRepo {
 	return &PostRepo{db: db}
 }
 
-// TODO: Реализовать Create. Начните с модели post, уже проверенной сервисом:
-//  1. Получите одно время UTC и присвойте его post.CreatedAt.
-//  2. Выполните параметризованный INSERT с явным списком столбцов и
-//     RETURNING id; author_id берите из post, его ранее установил service.
-//  3. Просканируйте возвращенный ID в post.ID. При SQL-ошибке верните ее с
-//     контекстом операции через %w; не скрывайте уникальные/FK-конфликты.
-//  4. При успехе верните nil: ожидаемый результат — заполненные ID и CreatedAt.
-//     Событие не отправляйте: это делает handler после успешного возврата.
-//
-// Передайте title, content, authorID и время отдельными параметрами, затем
-// получите созданный ID. Добавьте импорты для времени и оборачивания ошибок.
-// Подсказка: INSERT ... RETURNING id решает получение первичного ключа; SQL и
-// порядок параметров составьте по модели Post.
-// Фрагмент обработки: после успешного Scan присвойте модели тот же UTC timestamp,
-// который передавали в INSERT; не обновляйте модель при ошибке.
+// PostRepo.Create() создаёт пост в БД
 func (r *PostRepo) Create(ctx context.Context, post *model.Post) error {
-	// TODO: реализовать
+	const q = `
+	INSERT INTO posts (title, content, author_id)
+	VALUES ($1, $2, $3) 
+	RETURNING id, created_at;
+	`
+
+	if err := r.db.QueryRowContext(
+		ctx,
+		q,
+		post.Title,
+		post.Content,
+		post.AuthorID,
+	).Scan(&post.ID, &post.CreatedAt); err != nil {
+		return fmt.Errorf("create post: %w", err)
+	}
+
 	return nil
 }
 
-// TODO: Реализовать GetByID:
-//  1. Создайте пустую model.Post и подготовьте SELECT с явным списком полей.
-//  2. Вызовите QueryRowContext с id как отдельным параметром и выполните Scan
-//     в том же порядке, что столбцы в SELECT.
-//  3. Если errors.Is(err, sql.ErrNoRows), верните nil, nil; любую другую ошибку
-//     оберните через %w, чтобы service отличил сбой БД от отсутствия записи.
-//  4. При успехе верните заполненный post и nil.
-//
-// Порядок Scan должен совпасть с выбранными полями модели.
-// Тестовый сценарий: неизвестный ID — nil-модель без ошибки; ошибка запроса —
-// отдельная обернутая ошибка.
+// PostRepo.GetByID() находит пост по id
 func (r *PostRepo) GetByID(ctx context.Context, id int) (*model.Post, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, title, content, author_id, created_at 
+	FROM posts
+	WHERE id = $1;
+	`
+
+	post := &model.Post{}
+
+	err := r.db.QueryRowContext(ctx, q, id).Scan(
+		&post.ID,
+		&post.Title,
+		&post.Content,
+		&post.AuthorID,
+		&post.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("get post by id: %w", err)
+	}
+
+	return post, nil
 }
 
-// TODO: Реализовать GetAll:
-//  1. Выберите поля модели, задайте стабильную сортировку created_at DESC,
-//     id DESC и ограничьте результат переданными limit/offset.
-//  2. Выполните QueryContext; при ошибке верните nil и обернутую причину.
-//  3. Создайте пустой непустой по nil-семантике слайс, defer rows.Close и
-//     добавляйте в него каждую успешно просканированную запись.
-//  4. После rows.Next проверьте rows.Err(); при ошибке верните nil и ошибку.
-//  5. Верните страницу и nil. Ожидаемый результат без записей — пустой слайс.
-//
-// При сканировании или итерации верните nil и обернутую ошибку; проверьте
-// rows.Err() после завершения цикла и гарантируйте пустой, а не nil-слайс.
-// При одинаковом created_at порядок все равно должен оставаться стабильным за
-// счет второго ключа сортировки id.
+// PostRepo.GetAll() показывает посты по указанному limit и offset
 func (r *PostRepo) GetAll(ctx context.Context, limit, offset int) ([]*model.Post, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, title, content, author_id, created_at
+	FROM posts
+	ORDER BY created_at DESC, id DESC
+	LIMIT $1 OFFSET $2;
+	`
+
+	rows, err := r.db.QueryContext(ctx, q, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("get all posts: %w", err)
+	}
+
+	posts := make([]*model.Post, 0, limit)
+
+	defer rows.Close()
+
+	for rows.Next() {
+		post := &model.Post{}
+		if err := rows.Scan(
+			&post.ID,
+			&post.Title,
+			&post.Content,
+			&post.AuthorID,
+			&post.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan post: %w", err)
+		}
+		posts = append(posts, post)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("get all posts: %w", err)
+	}
+
+	return posts, nil
 }
 
-// TODO: Реализовать GetTotalCount:
-//  1. Подсчитайте все посты через QueryRowContext без пагинации.
-//  2. Просканируйте число в int; при ошибке запроса/Scan верните 0 и ошибку
-//     с контекстом через %w.
-//  3. При успехе верните полное количество постов и nil.
-//
-// Запрос должен возвращать общее число строк без пагинации.
+// PostRepo.GetTotalCount() возвращает общее количество постов
 func (r *PostRepo) GetTotalCount(ctx context.Context) (int, error) {
-	// TODO: реализовать
-	return 0, nil
+	const q = `
+	SELECT COUNT(*) FROM posts;
+	`
+
+	var totalCount int
+	err := r.db.QueryRowContext(ctx, q).Scan(&totalCount)
+	if err != nil {
+		return 0, fmt.Errorf("get total count posts: %w", err)
+	}
+
+	return totalCount, nil
 }
 
-// TODO: Реализовать Exists:
-//  1. Проверьте существование поста по ID, не загружая всю модель.
-//  2. Передайте id отдельно в QueryRowContext и просканируйте результат в bool.
-//  3. Верните значение проверки; при ошибке Scan верните false и ошибку с
-//     контекстом. Не загружайте полную модель ради проверки существования.
-//
-// Используйте скалярный результат существования и передайте ID отдельно.
+// PostRepo.Exists() проверяет существование поста по id
 func (r *PostRepo) Exists(ctx context.Context, id int) (bool, error) {
-	// TODO: реализовать
-	return false, nil
+	const q = `
+		SELECT EXISTS (
+		SELECT 1
+		FROM posts
+		WHERE id = $1
+);
+	`
+	var exists bool
+
+	if err := r.db.QueryRowContext(ctx, q, id).Scan(&exists); err != nil {
+		return false, fmt.Errorf("exists post by id: %w", err)
+	}
+
+	return exists, nil
 }
 
-// TODO: Реализовать GetByAuthorID:
-//  1. Возьмите алгоритм GetAll и ограничьте выборку указанным автором.
-//  2. Передайте authorID, limit и offset отдельными параметрами в правильном
-//     порядке; сохраните ORDER BY created_at DESC, id DESC.
-//  3. Закройте rows, просканируйте каждую запись, проверьте rows.Err().
-//  4. Верните непустой по nil-семантике слайс; при ошибках верните nil и ошибку.
-//
-// Используйте ту же сортировку и обработку строк, что и в GetAll; автор,
-// limit и offset передаются отдельными параметрами.
+// PostRepo.GetByAuthorID() возвращает список постов автора
 func (r *PostRepo) GetByAuthorID(ctx context.Context, authorID int, limit, offset int) ([]*model.Post, error) {
-	// TODO: реализовать
-	return nil, nil
+	const q = `
+	SELECT id, title, content, author_id, created_at
+	FROM posts
+	WHERE author_id = $1
+	ORDER BY created_at DESC, id DESC
+	LIMIT $2 OFFSET $3;
+	`
+
+	rows, err := r.db.QueryContext(ctx, q, authorID, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("get posts by author_id: %w", err)
+	}
+
+	posts := make([]*model.Post, 0, limit)
+
+	defer rows.Close()
+
+	for rows.Next() {
+		post := &model.Post{}
+		if err := rows.Scan(
+			&post.ID,
+			&post.Title,
+			&post.Content,
+			&post.AuthorID,
+			&post.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan post: %w", err)
+		}
+		posts = append(posts, post)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("get posts by author_id: %w", err)
+	}
+
+	return posts, nil
 }
 
-// TODO: Реализовать GetTotalCountByAuthorID:
-//  1. Подсчитайте все посты автора, не только текущую страницу.
-//  2. Передайте authorID параметром и просканируйте в int.
-//  3. Верните количество всех постов автора, не только текущей страницы;
-//     ошибку Scan оберните через %w.
-//
-// Подсчет должен включать все посты автора, не только страницу.
+// PostRepo.GetTotalCountByAuthorID() возвращает количество постов автора
 func (r *PostRepo) GetTotalCountByAuthorID(ctx context.Context, authorID int) (int, error) {
-	// TODO: реализовать
-	return 0, nil
+	const q = `
+	SELECT COUNT(*) FROM posts WHERE author_id = $1;
+	`
+
+	var totalCount int
+	err := r.db.QueryRowContext(ctx, q, authorID).Scan(&totalCount)
+	if err != nil {
+		return 0, fmt.Errorf("get total count posts by author_id: %w", err)
+	}
+
+	return totalCount, nil
 }
