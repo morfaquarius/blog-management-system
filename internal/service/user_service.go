@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"blog-management-system/internal/auth"
+	"blog-management-system/internal/errors/apperrors"
 	"blog-management-system/internal/model"
 	"blog-management-system/internal/repository"
 )
@@ -15,6 +17,8 @@ type UserService struct {
 	userRepo   repository.UserRepository
 	jwtManager *auth.JWTManager
 }
+
+var _ UserServiceInterface = (*UserService)(nil)
 
 // normalizeEmail задает единое представление email для регистрации и входа.
 func normalizeEmail(email string) string {
@@ -81,16 +85,21 @@ func (s *UserService) Login(ctx context.Context, req *model.UserLoginRequest) (*
 	return nil, nil
 }
 
-// TODO: Реализовать GetByID:
-// 1. Отклоните id <= 0 доменной ошибкой.
-// 2. Вызовите userRepo.GetByID(ctx, id); ошибку БД оберните через %w.
-// 3. Преобразуйте nil,nil от репозитория в ErrUserNotFound.
-// 4. При успехе верните внутреннюю модель; DTO и HTTP-статусы формирует handler.
-// Пример результата репозитория: (nil, nil) означает "не найден"; timeout/SQL
-// error — отдельная ошибка, ее не подменяйте ErrUserNotFound.
+// UserService.GetByID() возвращает пользователя по переданному ID
 func (s *UserService) GetByID(ctx context.Context, id int) (*model.User, error) {
-	// TODO: реализовать
-	return nil, nil
+	if id <= 0 {
+		return nil, apperrors.ErrInvalidUserID
+	}
+
+	user, err := s.userRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get user by id: %w", err)
+	}
+	if user == nil {
+		return nil, apperrors.ErrUserNotFound
+	}
+
+	return user, nil
 }
 
 // TODO: Реализовать GetByEmail для Login:
@@ -100,6 +109,7 @@ func (s *UserService) GetByID(ctx context.Context, id int) (*model.User, error) 
 //     согласованную not-found ошибку, которую Login превращает в
 //     ErrInvalidCredentials.
 //  4. Верните модель при успехе. Не сериализуйте ее и не раскрывайте хеш пароля.
+//
 // Пример: запрос с верхним регистром нормализуйте до вызова repository, но
 // ошибку соединения верните как инфраструктурную, а не как not found.
 func (s *UserService) GetByEmail(ctx context.Context, email string) (*model.User, error) {
