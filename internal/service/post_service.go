@@ -1,9 +1,13 @@
 package service
 
 import (
+	"blog-management-system/internal/errors/apperrors"
 	"blog-management-system/internal/model"
 	"blog-management-system/internal/repository"
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 )
 
 // PostService содержит бизнес-правила создания и чтения постов.
@@ -11,6 +15,9 @@ type PostService struct {
 	postRepo repository.PostRepository
 	userRepo repository.UserRepository
 }
+
+// Проверка на этапе компиляции, что *PostService реализует PostServiceInterface.
+var _ PostServiceInterface = (*PostService)(nil)
 
 // NewPostService создает бизнес-сервис постов. Репозитории передаются снаружи,
 // чтобы сервис не знал о конкретном SQL-драйвере и мог тестироваться с fake.
@@ -21,59 +28,108 @@ func NewPostService(postRepo repository.PostRepository, userRepo repository.User
 	}
 }
 
-// TODO: Реализовать Create; на вход поступают DTO и userID из auth context:
-//  1. Отклоните nil req, вызовите req.Validate() и проверьте userID > 0.
-//  2. Убедитесь через userRepo.GetByID(ctx, userID), что автор существует;
-//     различайте not-found и сбой репозитория.
-//  3. Соберите model.Post из title/content и userID; не принимайте author_id
-//     из тела запроса.
-//  4. Сохраните post через postRepo.Create. При ошибке верните nil и ошибку.
-//  5. При успехе верните ту же модель с заполненным ID. EventLogger здесь не
-//     вызывайте: событие отправит handler только после этого результата.
-//
-// Нормализуйте title согласно правилам DTO, оборачивайте ошибки репозитория и
-// возвращайте доменную ошибку для отсутствующего автора.
-// Пример бизнес-отказа: userID <= 0 или пользователь отсутствует -> запись
-// поста не вызывается; authorID из request body не существует в DTO.
+// PostService.Create() создаёт пост по переданному модели в запросе
 func (s *PostService) Create(ctx context.Context, userID int, req *model.PostCreateRequest) (*model.Post, error) {
-	// TODO: реализовать
-	return nil, nil
+	if req == nil {
+		return nil, apperrors.ErrInvalidInput
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("validate post request: %w", errors.Join(apperrors.ErrInvalidInput, err))
+	}
+	if userID <= 0 {
+		return nil, apperrors.ErrInvalidUserID
+	}
+
+	user, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("get user by id: %w", err)
+	}
+	if user == nil {
+		return nil, apperrors.ErrUserNotFound
+	}
+
+	post := &model.Post{
+		Title:    req.Title,
+		Content:  req.Content,
+		AuthorID: user.ID,
+	}
+
+	if err := s.postRepo.Create(ctx, post); err != nil {
+		return nil, fmt.Errorf("create post: %w", err)
+	}
+
+	return post, nil
 }
 
-// TODO: Реализовать GetByID:
-// 1. Отклоните id <= 0 через ErrInvalidPostID.
-// 2. Вызовите postRepo.GetByID(ctx, id); ошибку БД оберните через %w.
-// 3. Преобразуйте nil,nil в ErrPostNotFound; при успехе верните post.
-// HTTP-код и JSON-ответ формирует только handler.
-// Пример: nil-модель без ошибки из репозитория становится ErrPostNotFound;
-// ошибка самого репозитория остается ошибкой инфраструктуры.
+// PostService.GetByID() возвращает пост по переданному ID
 func (s *PostService) GetByID(ctx context.Context, id int) (*model.Post, error) {
-	// TODO: реализовать
-	return nil, nil
+	if id <= 0 {
+		return nil, apperrors.ErrInvalidPostID
+	}
+
+	post, err := s.postRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get post by id: %w", err)
+	}
+	if post == nil {
+		return nil, apperrors.ErrPostNotFound
+	}
+
+	return post, nil
 }
 
-// TODO: Реализовать GetAll:
-//  1. Проверьте limit 1..100 и offset >= 0; некорректные значения отклоните.
-//  2. Получите страницу через postRepo.GetAll(ctx, limit, offset).
-//  3. Получите полное количество через GetTotalCount; не считайте только строки
-//     текущей страницы.
-//  4. При любой ошибке верните nil, 0 и ошибку, не частичный успех.
-//  5. При успехе верните страницу и total; пустая страница допустима.
-// Пример: пустая страница — пустой slice и total=0, а не успешное nil-значение
-// с неясной семантикой.
+// PostService.GetAll() возвращает все посты и общее кол-во постов в числовом формате
 func (s *PostService) GetAll(ctx context.Context, limit, offset int) ([]*model.Post, int, error) {
-	// TODO: реализовать
-	return nil, 0, nil
+	if limit < 1 || limit > 100 {
+		return nil, 0, apperrors.ErrInvalidPagination
+	}
+	if offset < 0 {
+		return nil, 0, apperrors.ErrInvalidPagination
+	}
+
+	posts, err := s.postRepo.GetAll(ctx, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get all posts: %w", err)
+	}
+
+	totalCount, err := s.postRepo.GetTotalCount(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get total count posts: %w", err)
+	}
+
+	return posts, totalCount, nil
 }
 
-// TODO: Необязательное расширение GetByAuthor:
-//  1. Проверьте authorID > 0, limit 1..100 и offset >= 0.
-//  2. Проверьте автора и заранее выберите документированный контракт для
-//     несуществующего автора (not found либо пустой список).
-//  3. Получите страницу GetByAuthorID и полный счетчик GetTotalCountByAuthorID.
-//  4. При любой ошибке не возвращайте частичную страницу; при успехе верните
-//     items и total. Не реализуйте маршрут как обязательный для диплома.
+// PostService.GetByAuthor() возвращает все посты автора и общее кол-во постов автора в числовом формате
 func (s *PostService) GetByAuthor(ctx context.Context, authorID int, limit, offset int) ([]*model.Post, int, error) {
-	// TODO: реализовать
-	return nil, 0, nil
+	if authorID <= 0 {
+		return nil, 0, apperrors.ErrInvalidAuthorID
+	}
+	if limit < 1 || limit > 100 {
+		return nil, 0, apperrors.ErrInvalidPagination
+	}
+	if offset < 0 {
+		return nil, 0, apperrors.ErrInvalidPagination
+	}
+
+	user, err := s.userRepo.GetByID(ctx, authorID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get author by id: %w", err)
+	}
+	if user == nil {
+		return nil, 0, apperrors.ErrUserNotFound
+	}
+
+	posts, err := s.postRepo.GetByAuthorID(ctx, authorID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get posts by author id: %w", err)
+	}
+
+	totalCount, err := s.postRepo.GetTotalCountByAuthorID(ctx, authorID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get total count posts by author id: %w", err)
+	}
+
+	return posts, totalCount, nil
 }

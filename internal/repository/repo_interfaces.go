@@ -1,4 +1,3 @@
-// Package repository объявляет контракты доступа к хранилищу и PostgreSQL-реализации.
 package repository
 
 import (
@@ -6,9 +5,7 @@ import (
 	"context"
 )
 
-// UserRepository описывает только операции с пользователями, нужные
-// регистрации, входу и получению профиля. Добавляйте сюда новые методы лишь
-// вместе с соответствующей функцией сервиса и API, если она входит в scope.
+// UserRepository описывает операции с пользователями
 type UserRepository interface {
 	// Create создает нового пользователя в базе данных
 	Create(ctx context.Context, user *model.User) error
@@ -29,8 +26,7 @@ type UserRepository interface {
 	ExistsByUsername(ctx context.Context, username string) (bool, error)
 }
 
-// PostRepository описывает чтение и создание постов. Методы списков принимают
-// limit и offset; проверку допустимого диапазона выполняет service до SQL.
+// PostRepository описывает чтение и создание постов
 type PostRepository interface {
 	// Create создает новый пост
 	Create(ctx context.Context, post *model.Post) error
@@ -56,9 +52,7 @@ type PostRepository interface {
 	GetTotalCountByAuthorID(ctx context.Context, authorID int) (int, error)
 }
 
-// CommentRepository описывает создание комментариев и чтение комментариев
-// конкретного поста. Проверка существования поста и диапазона пагинации
-// выполняется в service, а SQL-запросы реализуются в CommentRepo.
+// CommentRepository описывает создание комментариев и чтение комментариев конкретного поста.
 type CommentRepository interface {
 	// Create создает новый комментарий
 	Create(ctx context.Context, comment *model.Comment) error

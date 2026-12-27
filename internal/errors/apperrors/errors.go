@@ -1,29 +1,19 @@
 // Package apperrors объявляет стабильные доменные ошибки для service-слоя.
 package apperrors
 
-// TODO: Определить экспортируемые sentinel-ошибки:
-// 1. Добавьте импорт errors и объявите каждую ошибку один раз на уровне пакета
-//    через errors.New.
-// 2. Создайте весь набор ошибок ниже с именами, которые используют service и
-//    handler/utils.go:
-// - ErrUnauthorized - пользователь не аутентифицирован
-// - ErrForbidden - пользователь не имеет прав доступа
-// - ErrUserNotFound - пользователь не найден в БД
-// - ErrUserAlreadyExists - пользователь с таким email/username уже существует
-// - ErrInvalidCredentials - неверный email или пароль при входе
-// - ErrPostNotFound - пост не найден в БД
-// - ErrCommentNotFound - комментарий не найден в БД
-// - ErrInvalidPostID - передан невалидный ID поста
-//
-// 3. В service возвращайте эти значения как доменные причины; если добавляете
-//    контекст, используйте fmt.Errorf("...: %w", err), чтобы errors.Is сохранился.
-// 4. В handler сопоставляйте причину через errors.Is и возвращайте HTTP-статус.
-// Не создавайте новую ошибку на каждый вызов и не используйте текст сообщения
-// как API-контракт.
-//
-// Каждую причину объявите один раз на уровне пакета. В service возвращайте
-// подходящую доменную ошибку, а в handler определяйте ее через errors.Is, не
-// сравнивая текст сообщения. Если добавляете контекст, сохраняйте исходную
-// причину средствами стандартной библиотеки Go.
-// Пример использования, не готовый mapper: errors.Is(err, ErrPostNotFound)
-// должен выбрать 404, тогда как неизвестная причина должна стать 500.
+import "errors"
+
+var (
+	ErrUnauthorized       = errors.New("user is not authenticated")
+	ErrForbidden          = errors.New("user does not have access rights")
+	ErrUserNotFound       = errors.New("user not found in the database")
+	ErrUserAlreadyExists  = errors.New("user with this email/username already exists")
+	ErrInvalidCredentials = errors.New("incorrect email or password when logging in")
+	ErrPostNotFound       = errors.New("post not found in database")
+	ErrInvalidPagination  = errors.New("invalid pagination parameters")
+	ErrCommentNotFound    = errors.New("comment not found in database")
+	ErrInvalidUserID      = errors.New("invalid user ID was provided")
+	ErrInvalidPostID      = errors.New("invalid post ID was provided")
+	ErrInvalidAuthorID    = errors.New("invalid author ID was provided")
+	ErrInvalidInput       = errors.New("invalid input")
+)
